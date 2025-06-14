@@ -45,7 +45,13 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".InCallActivity"></activity>
+
+        <activity android:name=".InCallActivity"
+                  android:launchMode="singleTop"
+                  android:excludeFromRecents="true"
+                  android:showOnLockScreen="true"
+                  android:turnScreenOn="true">
+        </activity>
 
         <service android:name=".InCallServiceImpl"
                  android:exported="true"

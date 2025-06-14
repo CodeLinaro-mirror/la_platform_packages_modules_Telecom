@@ -42,6 +42,8 @@ public class InCallActivity extends Activity {
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     setContentView(R.layout.activity_call_screen);
+    setShowWhenLocked(true);
+    setTurnScreenOn(true);
 
     broadcastReceiver =
         new BroadcastReceiver() {

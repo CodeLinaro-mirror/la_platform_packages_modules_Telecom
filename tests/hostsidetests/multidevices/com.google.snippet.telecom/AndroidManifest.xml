@@ -30,7 +30,9 @@
 
         <meta-data android:name="mobly-snippets"
                    android:testOnly="true"
-                   android:value="com.google.snippet.telecom.TelecomManagerSnippet,
+                   android:value="com.google.snippet.telecom.KeyguardManagerSnippet,
+                                  com.google.snippet.telecom.PowerManagerSnippet,
+                                  com.google.snippet.telecom.TelecomManagerSnippet,
                                   com.google.snippet.telecom.TelephonyManagerSnippet" />
 
         <activity android:name="NONEXISTENT" android:exported="true" tools:ignore="MissingClass">

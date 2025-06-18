@@ -1,0 +1,23 @@
+package {
+    default_team: "trendy_team_fwk_telephony",
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// The snippet target that includes all Telecom mobly snippets.
+android_test {
+    name: "telecom_mobly_snippet",
+    sdk_version: "system_current",
+    srcs: ["*.java"],
+    manifest: "AndroidManifest.xml",
+    static_libs: [
+        "androidx.annotation_annotation",
+        "androidx.localbroadcastmanager_localbroadcastmanager",
+        "androidx.test.runner",
+        "error_prone_annotations",
+        "guava",
+        "mobly-snippet-lib",
+    ],
+    resource_dirs: ["res"],
+    min_sdk_version: "31",
+    target_sdk_version: "35",
+}

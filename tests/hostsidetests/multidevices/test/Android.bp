@@ -1,0 +1,27 @@
+package {
+    default_team: "trendy_team_fwk_telephony",
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+python_library_host {
+    name: "telecom_utils",
+    srcs: ["telecom_utils.py"],
+    libs: ["mobly"],
+}
+
+python_test_host {
+    name: "CtsTelecomTest",
+    main: "cts_telecom_test.py",
+    srcs: ["cts_telecom_test.py"],
+    test_config: "AndroidTest.xml",
+    libs: [
+        "mobly",
+        "telecom_utils",
+    ],
+    device_common_data: [":telecom_mobly_snippet"],
+    test_options: {
+        unit_test: false,
+        runner: "mobly",
+    },
+    test_suites: ["general-tests"],
+}

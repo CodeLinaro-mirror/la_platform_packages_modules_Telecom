@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ongoing_call_message" translatable="false">Ongoing call is currently controlled by Mobly</string>
+</resources>
+

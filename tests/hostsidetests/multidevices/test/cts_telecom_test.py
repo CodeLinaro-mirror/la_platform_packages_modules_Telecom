@@ -17,6 +17,7 @@
 
 import datetime
 import logging
+import time
 
 from mobly import asserts
 from mobly import base_test
@@ -61,16 +62,6 @@ class CtsTelecomTest(base_test.BaseTestClass):
     )
 
   def teardown_test(self) -> None:
-    mobly_utils.concurrent_exec(
-        lambda d: d.tele.telecomEndAllCalls(),
-        [[self.ad], [self.ref]],
-        raise_on_exception=True,
-    )
-    mobly_utils.concurrent_exec(
-        telecom_utils.reset_default_dialer,
-        [[self.ad], [self.ref]],
-        raise_on_exception=True,
-    )
     mobly_utils.concurrent_exec(
         lambda d: d.services.create_output_excerpts_all(self.current_test_info),
         [[self.ad], [self.ref]],
@@ -148,6 +139,73 @@ class CtsTelecomTest(base_test.BaseTestClass):
       self.ad.adb.shell(['locksettings', 'clear', '--old', pin_code])
       self.ad.log.info('Turn on the screen')
       self.ad.adb.shell('input keyevent KEYCODE_WAKEUP')
+      mobly_utils.concurrent_exec(
+          lambda d: d.tele.telecomEndAllCalls(),
+          [[self.ad], [self.ref]],
+          raise_on_exception=True,
+      )
+      mobly_utils.concurrent_exec(
+          telecom_utils.reset_default_dialer,
+          [[self.ad], [self.ref]],
+          raise_on_exception=True,
+      )
+
+  def test_call_audio_for_voice_and_voip_calls(self) -> None:
+    """Tests call audio for voice and VoIP calls."""
+    try:
+      telecom_utils.set_default_dialer(self.ref, _TELECOM_SNIPPET_PKG)
+
+      self.ad.log.info('Registering self-managed phone account')
+      self.ad.tele.registerSelfManagedAccount()
+      asserts.assert_true(
+          self.ad.tele.isSelfManagedTestAccountEnabled(),
+          f'{self.ad} Self-managed phone account is not registered',
+      )
+      self.ad.log.info('Self-managed phone account is registered')
+
+      asserts.assert_true(
+          self.ad.tele.isDefaultOutgoingAccountSimBased(),
+          f'{self.ad} SIM based phone account is not default outgoing account',
+      )
+      self.ad.log.info('SIM based phone account is default outgoing account')
+
+      self.ad.log.info('Placing a self-managed call')
+      self.ad.tele.addNewIncomingCall()
+      self.ad.log.info('Self-managed call is placed')
+
+      self.ad.log.info('Confirming the incoming call')
+      self.ad.tele.confirmIncomingCall()
+      self.ad.log.info('Incoming call is confirmed')
+
+      time.sleep(3)  # TODO: Verify audio for VoIP call.
+
+      # Use default dialer to make a call.
+      self.ad.log.info(f'Originating call to {self.ref.phone_number}')
+      self.ad.tele.telecomPlaceCall(
+          self.ref.phone_number,
+          False,  # startWithSpeakerphone
+          0,  # videoState
+          False,  # shouldDefaultDialerSet
+      )
+      self.ad.log.info(f'Call with {self.ref.phone_number} is placed')
+      telecom_utils.terminate_call(self.ref, self.ad.phone_number)
+      time.sleep(3)  # TODO: Verify audio for voice call.
+      telecom_utils.end_call(self.ref, self.ad.phone_number)
+
+      self.ad.log.info('Unholding the self-managed call')
+      self.ad.tele.unholdSelfManagedCall()
+      self.ad.log.info('Self-managed call is unheld')
+
+      time.sleep(3)  # TODO: Verify audio for VoIP call.
+
+      self.ad.log.info('Disconnecting the self-managed call')
+      self.ad.tele.disconnectSelfManagedCall()
+      self.ad.log.info('Self-managed call is disconnected')
+
+      time.sleep(3)  # TODO: Verify VoIP call is ended and no audio.
+    finally:
+      self.ad.tele.unregisterPhoneAccounts()
+      telecom_utils.reset_default_dialer(self.ref)
 
 
 if __name__ == '__main__':

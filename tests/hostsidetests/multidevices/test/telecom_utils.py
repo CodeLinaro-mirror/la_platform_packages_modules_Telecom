@@ -145,7 +145,7 @@ def monitor_call(
         f'{ad} Call is disconnected during the call duration',
     )
     if call_type is not None:
-      current_call_type = ad.tele.getCallType(remote_phone_number)
+      current_call_type = ad.tele.telecomGetCallType(remote_phone_number)
       asserts.assert_equal(
           current_call_type,
           call_type,

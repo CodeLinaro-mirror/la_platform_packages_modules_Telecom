@@ -29,6 +29,7 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Bundle;
 import android.telecom.Call;
+import android.telecom.Connection;
 import android.telecom.PhoneAccount;
 import android.telecom.TelecomManager;
 import android.telecom.VideoProfile;
@@ -38,6 +39,7 @@ import com.google.android.mobly.snippet.Snippet;
 import com.google.android.mobly.snippet.rpc.Rpc;
 import com.google.android.mobly.snippet.rpc.RpcDefault;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.TimeoutException;
 
 /** Snippet class for TelecomManager APIs. */
@@ -70,9 +72,26 @@ public class TelecomManagerSnippet implements Snippet {
   private static final Duration END_CALL_TIMEOUT = Duration.ofSeconds(5);
   private static final Duration INCOMING_CALL_TIMEOUT = Duration.ofSeconds(5);
   private static final Duration OUTGOING_CALL_TIMEOUT = Duration.ofSeconds(5);
+  private static final Uri TEST_DIAL_NUMBER = Uri.fromParts("tel", "5551212", null);
 
   private final Context context;
   private final TelecomManager telecomManager;
+
+  private ConnectionImpl selfManagedConnection;
+
+  private ConnectionImpl.Listener connectionListener =
+      new ConnectionImpl.Listener() {
+        @Override
+        void onShowIncomingCallUi(ConnectionImpl connection) {
+          super.onShowIncomingCallUi(connection);
+          connection.onAnswer(0);
+        }
+
+        @Override
+        void onHold(ConnectionImpl connection) {
+          super.onHold(connection);
+        }
+      };
 
   public TelecomManagerSnippet() {
     context = InstrumentationRegistry.getInstrumentation().getContext();
@@ -116,24 +135,29 @@ public class TelecomManagerSnippet implements Snippet {
   public void telecomPlaceCall(
       String phoneNumber,
       @RpcDefault("false") Boolean startWithSpeakerphone,
-      @RpcDefault("0") Integer videoState)
+      @RpcDefault("0") Integer videoState,
+      @RpcDefault("true") Boolean shouldDefaultDialerSet)
       throws TelecomManagerSnippetException, TimeoutException {
-    throwIfNotDefaultDialer();
+    if (shouldDefaultDialerSet) {
+      throwIfNotDefaultDialer();
+    }
     Uri address = Uri.fromParts(PhoneAccount.SCHEME_TEL, phoneNumber, null);
     Bundle extras = new Bundle();
     extras.putBoolean(EXTRA_START_CALL_WITH_SPEAKERPHONE, startWithSpeakerphone);
     extras.putInt(EXTRA_START_CALL_WITH_VIDEO_STATE, videoState);
     telecomManager.placeCall(address, extras);
-    WaitUtils.waitForSnippetEvent(
-        /* callbackId= */ InCallServiceImpl.CALLBACK_ID,
-        /* eventName= */ InCallServiceImpl.CALLBACK_KEY,
-        /* timeoutMs= */ OUTGOING_CALL_TIMEOUT.toMillis(),
-        /* predicate= */ event ->
-            InCallServiceImpl.arePhoneNumbersEqual(
-                    event.getData().getString("phoneNumber"), phoneNumber)
-                && (event.getData().getInt("state") == Call.STATE_DIALING
-                    || event.getData().getInt("state") == Call.STATE_ACTIVE),
-        /* errorMessage= */ "Timed out waiting for outgoing call to be connected.");
+    if (shouldDefaultDialerSet) {
+      WaitUtils.waitForSnippetEvent(
+          /* callbackId= */ InCallServiceImpl.CALLBACK_ID,
+          /* eventName= */ InCallServiceImpl.CALLBACK_KEY,
+          /* timeoutMs= */ OUTGOING_CALL_TIMEOUT.toMillis(),
+          /* predicate= */ event ->
+              InCallServiceImpl.arePhoneNumbersEqual(
+                      event.getData().getString("phoneNumber"), phoneNumber)
+                  && (event.getData().getInt("state") == Call.STATE_DIALING
+                      || event.getData().getInt("state") == Call.STATE_ACTIVE),
+          /* errorMessage= */ "Timed out waiting for outgoing call to be connected.");
+    }
   }
 
   @RequiresPermission(ANSWER_PHONE_CALLS)
@@ -167,7 +191,7 @@ public class TelecomManagerSnippet implements Snippet {
   }
 
   @Rpc(description = "Returns the type of the call with the provided address.")
-  public int getCallType(String phoneNumber) throws TelecomManagerSnippetException {
+  public int telecomGetCallType(String phoneNumber) throws TelecomManagerSnippetException {
     throwIfNotDefaultDialer();
     Call call = InCallServiceImpl.getCallByPhoneNumber(phoneNumber);
     if (call == null) {
@@ -192,6 +216,70 @@ public class TelecomManagerSnippet implements Snippet {
     }
 
     return CallType.CALL_TYPE_LEGACY.getValue();
+  }
+
+  @Rpc(description = "Places a self-managed call.")
+  public void addNewIncomingCall(@RpcDefault("true") Boolean setActive)
+      throws TelecomManagerSnippetException {
+    Bundle extras = new Bundle();
+    extras.putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, TEST_DIAL_NUMBER);
+    extras.putBoolean(ConnectionImpl.EXTRA_PLAY_CS_AUDIO, true);
+
+    telecomManager.addNewIncomingCall(
+        PhoneAccountUtils.TEST_SELF_MANAGED_PHONE_ACCOUNT_HANDLE, extras);
+
+    ManagedConnectionService connectionService =
+        ManagedConnectionService.waitForAndGetConnectionService();
+    if (connectionService == null) {
+      PhoneAccountUtils.cleanupConnectionServices();
+      throw new TelecomManagerSnippetException("ConnectionService is not initialized");
+    }
+
+    ConnectionImpl connection = connectionService.waitForAndGetConnection();
+    if (connection == null) {
+      PhoneAccountUtils.cleanupConnectionServices();
+      throw new TelecomManagerSnippetException("Could not get connection");
+    }
+
+    connection.addListener(connectionListener);
+    connection.waitForAudioStateChanged();
+    if (setActive) {
+      connection.setActive();
+    }
+  }
+
+  @Rpc(description = "Confirms the incoming call.")
+  public void confirmIncomingCall() throws TelecomManagerSnippetException {
+    selfManagedConnection = getOngoingConnection();
+    if (selfManagedConnection.getState() != Connection.STATE_ACTIVE) {
+      throw new TelecomManagerSnippetException(
+          "confirmIncomingCall: fail - ongoing call is not active");
+    }
+  }
+
+  @Rpc(description = "Unholds the self-managed call.")
+  public void unholdSelfManagedCall() throws TelecomManagerSnippetException {
+    selfManagedConnection = getOngoingConnection();
+    selfManagedConnection.onUnhold();
+  }
+
+  @Rpc(description = "Disconnects the self-managed call.")
+  public void disconnectSelfManagedCall() throws TelecomManagerSnippetException {
+    selfManagedConnection = getOngoingConnection();
+    selfManagedConnection.onDisconnect();
+  }
+
+  private ConnectionImpl getOngoingConnection() throws TelecomManagerSnippetException {
+    if (ManagedConnectionService.getConnectionService() == null) {
+      throw new TelecomManagerSnippetException("ConnectionService is not initialized");
+    }
+
+    List<ConnectionImpl> ongoingConnections =
+        ManagedConnectionService.getConnectionService().getConnections();
+    if (ongoingConnections == null || ongoingConnections.size() != 1) {
+      throw new TelecomManagerSnippetException("confirmIncomingCall: fail - no ongoing call found");
+    }
+    return ongoingConnections.get(0);
   }
 
   private void throwIfNotDefaultDialer() throws TelecomManagerSnippetException {

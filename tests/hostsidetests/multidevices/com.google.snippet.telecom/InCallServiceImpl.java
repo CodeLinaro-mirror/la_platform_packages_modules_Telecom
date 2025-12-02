@@ -21,6 +21,8 @@ import android.content.Intent;
 import android.telecom.Call;
 import android.telecom.InCallService;
 import android.telephony.PhoneNumberUtils;
+import android.telephony.TelephonyManager;
+
 import androidx.annotation.Nullable;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -110,7 +112,9 @@ public class InCallServiceImpl extends InCallService {
   }
 
   public static boolean arePhoneNumbersEqual(String phoneNumber1, String phoneNumber2) {
-    return PhoneNumberUtils.compare(context, phoneNumber1, phoneNumber2);
+      final TelephonyManager tm = context.getSystemService(TelephonyManager.class);
+      return PhoneNumberUtils.areSamePhoneNumber(
+              phoneNumber1, phoneNumber2, tm.getNetworkCountryIso());
   }
 }
 

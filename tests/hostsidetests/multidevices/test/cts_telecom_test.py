@@ -28,6 +28,7 @@ from mobly.controllers import android_device
 from mobly.controllers.android_device_lib import adb as adb_lib
 
 import telecom_utils
+import call_audio_state
 
 _TELECOM_SNIPPET_PKG = 'com.google.snippet.telecom'
 
@@ -164,7 +165,11 @@ class CtsTelecomTest(base_test.BaseTestClass):
   def test_call_audio_for_voice_and_voip_calls(self) -> None:
     """Tests call audio for voice and VoIP calls."""
     try:
-      telecom_utils.set_default_dialer(self.ref, _TELECOM_SNIPPET_PKG)
+      mobly_utils.concurrent_exec(
+          telecom_utils.set_default_dialer,
+          [[self.ad, _TELECOM_SNIPPET_PKG], [self.ref, _TELECOM_SNIPPET_PKG]],
+          raise_on_exception=True,
+      )
 
       self.ad.log.info('Registering self-managed phone account')
       self.ad.tele.registerSelfManagedAccount()
@@ -199,6 +204,7 @@ class CtsTelecomTest(base_test.BaseTestClass):
           False,  # shouldDefaultDialerSet
       )
       self.ad.log.info('Call with %s is placed', self.ref.phone_number)
+
       telecom_utils.terminate_call(self.ref, self.ad.phone_number)
       time.sleep(3)  # TODO: Verify audio for voice call.
       telecom_utils.end_call(self.ref, self.ad.phone_number)

@@ -5,7 +5,10 @@ package {
 
 python_library_host {
     name: "telecom_utils",
-    srcs: ["telecom_utils.py"],
+    srcs: [
+        "telecom_utils.py",
+        "call_audio_state.py",
+    ],
     libs: ["mobly"],
 }
 

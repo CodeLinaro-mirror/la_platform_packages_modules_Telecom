@@ -27,8 +27,12 @@ import static android.telecom.TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.OutcomeReceiver;
 import android.telecom.Call;
+import android.telecom.CallEndpoint;
+import android.telecom.CallEndpointException;
 import android.telecom.Connection;
 import android.telecom.PhoneAccount;
 import android.telecom.TelecomManager;
@@ -40,6 +44,7 @@ import com.google.android.mobly.snippet.rpc.Rpc;
 import com.google.android.mobly.snippet.rpc.RpcDefault;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeoutException;
 
 /** Snippet class for TelecomManager APIs. */
@@ -69,6 +74,8 @@ public class TelecomManagerSnippet implements Snippet {
     }
   }
 
+  private static final String TAG = "TelecomManagerSnippet";
+  private static final Duration AUDIO_STATE_TIMEOUT = Duration.ofSeconds(15);
   private static final Duration END_CALL_TIMEOUT = Duration.ofSeconds(5);
   private static final Duration INCOMING_CALL_TIMEOUT = Duration.ofSeconds(5);
   private static final Duration OUTGOING_CALL_TIMEOUT = Duration.ofSeconds(5);
@@ -76,6 +83,7 @@ public class TelecomManagerSnippet implements Snippet {
 
   private final Context context;
   private final TelecomManager telecomManager;
+  private final Executor executor;
 
   private ConnectionImpl selfManagedConnection;
 
@@ -96,6 +104,7 @@ public class TelecomManagerSnippet implements Snippet {
   public TelecomManagerSnippet() {
     context = InstrumentationRegistry.getInstrumentation().getContext();
     telecomManager = context.getSystemService(TelecomManager.class);
+    executor = context.getMainExecutor();
   }
 
   @Rpc(description = "Gets the state of the call from the provided address.")
@@ -121,7 +130,7 @@ public class TelecomManagerSnippet implements Snippet {
     call.answer(videoState);
     WaitUtils.waitForSnippetEvent(
         /* callbackId= */ InCallServiceImpl.CALLBACK_ID,
-        /* eventName= */ InCallServiceImpl.CALLBACK_KEY,
+        /* eventName= */ InCallServiceImpl.CALL_STATE_CALLBACK_KEY,
         /* timeoutMs= */ INCOMING_CALL_TIMEOUT.toMillis(),
         /* predicate= */ event ->
             event.getData().getInt("state") == Call.STATE_ACTIVE
@@ -149,7 +158,7 @@ public class TelecomManagerSnippet implements Snippet {
     if (shouldDefaultDialerSet) {
       WaitUtils.waitForSnippetEvent(
           /* callbackId= */ InCallServiceImpl.CALLBACK_ID,
-          /* eventName= */ InCallServiceImpl.CALLBACK_KEY,
+          /* eventName= */ InCallServiceImpl.CALL_STATE_CALLBACK_KEY,
           /* timeoutMs= */ OUTGOING_CALL_TIMEOUT.toMillis(),
           /* predicate= */ event ->
               InCallServiceImpl.arePhoneNumbersEqual(
@@ -244,7 +253,66 @@ public class TelecomManagerSnippet implements Snippet {
     connection.addListener(connectionListener);
     connection.waitForAudioStateChanged();
     if (setActive) {
-      connection.setActive();
+      connection.onAnswer(VideoProfile.STATE_AUDIO_ONLY);
+    }
+  }
+
+  @Rpc(description = "Sets the audio state.")
+  public void telecomSetAudioState(int audioRoute, int endpointType)
+      throws TelecomManagerSnippetException {
+    if (Build.VERSION.SDK_INT >= 34) {
+      requestCallEndpointChange(endpointType);
+    } else {
+      setAudioRoute(audioRoute);
+    }
+  }
+
+  @Rpc(description = "Wait and Verify if the audio state is expected.")
+  public void waitForAudioState(int audioRoute, int endpointType) throws Exception {
+    WaitUtils.waitForSnippetEvent(
+        /* callbackId= */ InCallServiceImpl.CALLBACK_ID,
+        /* eventName= */ InCallServiceImpl.AUDIO_STATE_CALLBACK_KEY,
+        /* timeoutMs= */ AUDIO_STATE_TIMEOUT.toMillis(),
+        /* predicate= */ event -> {
+          if (Build.VERSION.SDK_INT < 34) {
+            return event.getData().getInt("audioRoute") == audioRoute;
+          }
+          return event.getData().getInt("endpointType") == endpointType;
+        },
+        /* errorMessage= */ "Timed out waiting for audio state event.");
+  }
+
+  private void setAudioRoute(int audioRoute) throws TelecomManagerSnippetException {
+    throwIfNotDefaultDialer();
+    InCallServiceImpl inCallService = InCallServiceImpl.getInstance();
+    if (inCallService != null) {
+      inCallService.setAudioRoute(audioRoute);
+    }
+  }
+
+  private void requestCallEndpointChange(int endpointType) throws TelecomManagerSnippetException {
+    throwIfNotDefaultDialer();
+    InCallServiceImpl inCallService = InCallServiceImpl.getInstance();
+    if (inCallService == null) return;
+
+    OutcomeReceiver<Void, CallEndpointException> callback =
+        new OutcomeReceiver<Void, CallEndpointException>() {
+          @Override
+          public void onResult(Void result) {}
+          @Override
+          public void onError(CallEndpointException error) {}
+    };
+
+    List<CallEndpoint> availableEndpoints = inCallService.getAvailableEndpoints();
+    CallEndpoint targetEndpoint = null;
+    for (CallEndpoint endpoint : availableEndpoints) {
+      if (endpoint.getEndpointType() == endpointType) {
+        targetEndpoint = endpoint;
+        break;
+      }
+    }
+    if (targetEndpoint != null) {
+      inCallService.requestCallEndpointChange(targetEndpoint, executor, callback);
     }
   }
 

@@ -55,7 +55,9 @@ public class InCallServiceImpl extends InCallService {
   private void startInCallActivity() {
     Intent intent = new Intent();
     intent.setClass(this, InCallActivity.class);
-    intent.setFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION | Intent.FLAG_ACTIVITY_NEW_TASK);
+    intent.setFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION
+              | Intent.FLAG_ACTIVITY_NEW_TASK
+              | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
     this.startActivity(intent);
   }
 

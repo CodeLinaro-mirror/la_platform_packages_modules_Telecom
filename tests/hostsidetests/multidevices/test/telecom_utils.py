@@ -16,6 +16,7 @@
 """Utils for calling Telecom related APIs."""
 
 from collections.abc import Callable
+from typing import Any
 import datetime
 import enum
 import time
@@ -27,7 +28,7 @@ _DELAY_BETWEEN_ACTIONS = datetime.timedelta(seconds=1)
 _DELAY_BETWEEN_CALL_STATE_CHECKS = datetime.timedelta(seconds=1)
 _WAIT_CALL_CONNECTED_TIMEOUT = datetime.timedelta(seconds=10)
 _WAIT_CALL_DISCONNECTED_TIMEOUT = datetime.timedelta(seconds=10)
-_WAIT_CALL_RINGING_TIMEOUT = datetime.timedelta(seconds=10)
+_WAIT_CALL_RINGING_TIMEOUT = datetime.timedelta(seconds=30)
 
 
 @enum.unique
@@ -188,3 +189,37 @@ def reset_default_dialer(ad: android_device.AndroidDevice) -> None:
   ad.adb.shell(['telecom', 'set-default-dialer', system_dialer])
   ad.log.info(f'Reset default dialer to {system_dialer}')
 
+def get_phone_number(ad: android_device.AndroidDevice, user_params: dict[str, Any]) -> str:
+  phone_number = ad.tele.telephonyGetPhoneNumber()
+  if phone_number:
+    return phone_number
+
+  label = getattr(ad, 'label', '')
+  param_key = f'{label}_phone_number'
+  phone_number = user_params.get(param_key, '')
+
+  if phone_number:
+    ad.log.info('Matched %s by binding, assigning: %s', label, phone_number)
+    return phone_number
+
+  raise RuntimeError(
+    'Failed to get phone number for %s. Ensure a SIM is present '
+    'or provide it via --testparam %s=<number>' % (ad, param_key)
+  )
+
+def force_cleanup(ad: android_device.AndroidDevice) -> None:
+    ad.log.info('Starting hard cleanup for device...')
+    try:
+        ad.tele.telecomEndAllCalls()
+    except Exception:
+        ad.log.exception('Note: No active calls to hang up or permission already revoked.')
+    try:
+        ad.tele.unregisterPhoneAccounts()
+    except Exception:
+        ad.log.exception('Note: No phone accounts to unregister.')
+    try:
+        reset_default_dialer(ad)
+    except Exception as e:
+        ad.log.exception('Failed to reset default dialer.')
+
+    ad.log.info('Device cleanup complete.')

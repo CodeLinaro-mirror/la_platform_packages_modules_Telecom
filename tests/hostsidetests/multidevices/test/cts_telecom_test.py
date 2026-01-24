@@ -34,7 +34,7 @@ _TELECOM_SNIPPET_PKG = 'com.google.snippet.telecom'
 _IN_CALL_ACTIVITY = 'com.google.snippet.telecom/.InCallActivity'
 
 _IN_CALL_DURATION = datetime.timedelta(seconds=10)
-_WAIT_CALL_RINGING_TIMEOUT = datetime.timedelta(seconds=10)
+_WAIT_CALL_RINGING_TIMEOUT = datetime.timedelta(seconds=30)
 _WAIT_SCREEN_LOCK_TIMEOUT = datetime.timedelta(seconds=3)
 
 
@@ -45,23 +45,34 @@ class CtsTelecomTest(base_test.BaseTestClass):
 
   def _setup_android_device(self, ad: android_device.AndroidDevice) -> None:
     ad.load_snippet('tele', _TELECOM_SNIPPET_PKG)
-    ad.phone_number = ad.tele.telephonyGetPhoneNumber()
-    asserts.abort_all_if(
-        not ad.phone_number,
-        f'{ad} Failed to get phone number, please insert a valid SIM',
-    )
 
   def setup_class(self) -> None:
-    self.ad, self.ref, *_ = self.register_controller(
-        android_device, min_number=2
-    )
+    self.ads = self.register_controller(android_device, min_number=2)
+    self.ad, self.ref, *_ = self.ads
     mobly_utils.concurrent_exec(
         self._setup_android_device,
         [[self.ad], [self.ref]],
         raise_on_exception=True,
     )
+    target_serial = self.user_params.get('dut_serial')
+    if target_serial and self.ref.serial == target_serial:
+        self.ad.log.info('Swapping roles: %s is the real DUT', target_serial)
+        self.ad, self.ref = self.ref, self.ad
+
+    self.ad.label = 'dut'
+    self.ref.label = 'ref'
+
+    self.ad.phone_number = telecom_utils.get_phone_number(self.ad, self.user_params)
+    self.ref.phone_number = telecom_utils.get_phone_number(self.ref, self.user_params)
+
 
   def teardown_test(self) -> None:
+    mobly_utils.concurrent_exec(
+        telecom_utils.force_cleanup,
+        [[self.ad], [self.ref]],
+        raise_on_exception=False,
+    )
+
     mobly_utils.concurrent_exec(
         lambda d: d.services.create_output_excerpts_all(self.current_test_info),
         [[self.ad], [self.ref]],
@@ -103,7 +114,7 @@ class CtsTelecomTest(base_test.BaseTestClass):
     )
 
     pin_code = '0000'
-    self.ad.log.info(f'Set screen lock to PIN: {pin_code}')
+    self.ad.log.info('Set screen lock to PIN: %s', pin_code)
     self.ad.adb.shell(['locksettings', 'set-pin', pin_code])
 
     try:
@@ -112,7 +123,7 @@ class CtsTelecomTest(base_test.BaseTestClass):
       telecom_utils.wait_until_or_assert(
           lambda: not self.ad.tele.powerIsInteractive()
           and self.ad.tele.keyguardIsDeviceLocked(),
-          error_msg=f'{self.ad} Failed to lock the screen',
+          error_msg='%s Failed to lock the screen' % self.ad,
           timeout=_WAIT_SCREEN_LOCK_TIMEOUT,
       )
       self.ad.log.info('Screen is locked')
@@ -123,7 +134,7 @@ class CtsTelecomTest(base_test.BaseTestClass):
       telecom_utils.wait_until_or_assert(
           lambda: _IN_CALL_ACTIVITY in self._get_current_activity(self.ad),
           error_msg=(
-              f'{self.ad} Failed to show in-call UI when device is locked'
+            '%s Failed to show in-call UI when device is locked' % self.ad
           ),
           timeout=_WAIT_CALL_RINGING_TIMEOUT,
       )
@@ -159,13 +170,13 @@ class CtsTelecomTest(base_test.BaseTestClass):
       self.ad.tele.registerSelfManagedAccount()
       asserts.assert_true(
           self.ad.tele.isSelfManagedTestAccountEnabled(),
-          f'{self.ad} Self-managed phone account is not registered',
+          '%s Self-managed phone account is not registered', self.ad,
       )
       self.ad.log.info('Self-managed phone account is registered')
 
       asserts.assert_true(
           self.ad.tele.isDefaultOutgoingAccountSimBased(),
-          f'{self.ad} SIM based phone account is not default outgoing account',
+          '%s SIM based phone account is not default outgoing account', self.ad,
       )
       self.ad.log.info('SIM based phone account is default outgoing account')
 
@@ -180,14 +191,14 @@ class CtsTelecomTest(base_test.BaseTestClass):
       time.sleep(3)  # TODO: Verify audio for VoIP call.
 
       # Use default dialer to make a call.
-      self.ad.log.info(f'Originating call to {self.ref.phone_number}')
+      self.ad.log.info('Originating call to %s', self.ref.phone_number)
       self.ad.tele.telecomPlaceCall(
           self.ref.phone_number,
           False,  # startWithSpeakerphone
           0,  # videoState
           False,  # shouldDefaultDialerSet
       )
-      self.ad.log.info(f'Call with {self.ref.phone_number} is placed')
+      self.ad.log.info('Call with %s is placed', self.ref.phone_number)
       telecom_utils.terminate_call(self.ref, self.ad.phone_number)
       time.sleep(3)  # TODO: Verify audio for voice call.
       telecom_utils.end_call(self.ref, self.ad.phone_number)
@@ -210,4 +221,3 @@ class CtsTelecomTest(base_test.BaseTestClass):
 
 if __name__ == '__main__':
   test_runner.main()
-

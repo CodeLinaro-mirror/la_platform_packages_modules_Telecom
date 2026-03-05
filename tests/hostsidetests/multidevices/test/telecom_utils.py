@@ -29,7 +29,7 @@ _DELAY_BETWEEN_CALL_STATE_CHECKS = datetime.timedelta(seconds=1)
 _WAIT_CALL_CONNECTED_TIMEOUT = datetime.timedelta(seconds=10)
 _WAIT_CALL_DISCONNECTED_TIMEOUT = datetime.timedelta(seconds=10)
 _WAIT_CALL_RINGING_TIMEOUT = datetime.timedelta(seconds=30)
-
+WAIT_CALL_ACTIVE_TIMEOUT  = datetime.timedelta(seconds=15)
 
 @enum.unique
 class CallState(enum.IntEnum):

@@ -36,6 +36,7 @@
                                   com.google.snippet.telecom.PowerManagerSnippet,
                                   com.google.snippet.telecom.TelecomManagerSnippet,
                                   com.google.snippet.telecom.TelephonyManagerSnippet,
+                                  com.google.snippet.telecom.TelecomTransactionalSnippet,
                                   com.google.snippet.telecom.AudioManagerSnippet," />
 
         <activity android:name="NONEXISTENT" android:exported="true" tools:ignore="MissingClass">

@@ -171,29 +171,41 @@ class CtsTelecomTest(base_test.BaseTestClass):
           raise_on_exception=True,
       )
 
-      self.ad.log.info('Registering self-managed phone account')
-      self.ad.tele.registerSelfManagedAccount()
+      self.ad.tele.registerTransactionalPhoneAccount()
       asserts.assert_true(
-          self.ad.tele.isSelfManagedTestAccountEnabled(),
-          '%s Self-managed phone account is not registered', self.ad,
+          self.ad.tele.isTransactionalTestAccountEnabled(),
+          f'{self.ad} Transactional test account is not enabled.'
       )
-      self.ad.log.info('Self-managed phone account is registered')
 
-      asserts.assert_true(
-          self.ad.tele.isDefaultOutgoingAccountSimBased(),
-          '%s SIM based phone account is not default outgoing account', self.ad,
+      self.ad.log.info('Adding an incoming VoIP call')
+      voip_call_id = self.ad.tele.addIncomingVoipCall(self.ref.phone_number)
+
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.getTransactionCallState(voip_call_id)
+          == telecom_utils.CallState.STATE_RINGING,
+          error_msg=f'{self.ad} Failed to reach STATE_RINGING',
+          timeout=telecom_utils.WAIT_CALL_CONNECTED_TIMEOUT,
       )
-      self.ad.log.info('SIM based phone account is default outgoing account')
 
-      self.ad.log.info('Placing a self-managed call')
-      self.ad.tele.addNewIncomingCall()
-      self.ad.log.info('Self-managed call is placed')
+      self.ad.tele.answerTransactionalCall(voip_call_id, telecom_utils.CallMediaType.AUDIO_CALL)
 
-      self.ad.log.info('Confirming the incoming call')
-      self.ad.tele.confirmIncomingCall()
-      self.ad.log.info('Incoming call is confirmed')
+      telecom_utils.verify_voip_call_active(
+          self.ad, voip_call_id, telecom_utils.CallAttributes.DIRECTION_INCOMING
+      )
+      self.ad.log.info('VoIP call is ACTIVE and verified')
 
-      time.sleep(3)  # TODO: Verify audio for VoIP call.
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.getAudioMode() == telecom_utils.AudioMode.MODE_IN_COMMUNICATION,
+          error_msg=f'{self.ad} Failed to switch to MODE_IN_COMMUNICATION',
+          timeout=datetime.timedelta(seconds=5)
+      )
+
+      self.ad.log.info('Verifying hardware audio path is established')
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.isAudioPathActive(),
+          error_msg=f'{self.ad} Audio is not active (no recording/playing detected)',
+          timeout=datetime.timedelta(seconds=3)
+      )
 
       # Use default dialer to make a call.
       self.ad.log.info('Originating call to %s', self.ref.phone_number)
@@ -206,22 +218,76 @@ class CtsTelecomTest(base_test.BaseTestClass):
       self.ad.log.info('Call with %s is placed', self.ref.phone_number)
 
       telecom_utils.terminate_call(self.ref, self.ad.phone_number)
-      time.sleep(3)  # TODO: Verify audio for voice call.
+
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.getAudioMode() == telecom_utils.AudioMode.MODE_IN_CALL,
+          error_msg=f'{self.ad} Failed to switch audio mode to MODE_IN_CALL for SIM calls',
+          timeout=telecom_utils.WAIT_CALL_ACTIVE_TIMEOUT
+      )
+      self.ad.log.info('Verifying hardware audio path is established')
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.isAudioPathActive(),
+          error_msg=f'{self.ad} Audio is not active (no recording/playing detected)',
+          timeout=datetime.timedelta(seconds=3)
+      )
       telecom_utils.end_call(self.ref, self.ad.phone_number)
 
-      self.ad.log.info('Unholding the self-managed call')
-      self.ad.tele.unholdSelfManagedCall()
-      self.ad.log.info('Self-managed call is unheld')
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.telecomGetCallState(self.ref.phone_number)
+          == telecom_utils.CallState.STATE_DISCONNECTED,
+          error_msg=(
+              f'{self.ad} Failed to end the ongoing Mobile call with'
+              f' {self.ref.phone_number}'
+          ),
+          timeout=telecom_utils.WAIT_CALL_CONNECTED_TIMEOUT,
+      )
 
-      time.sleep(3)  # TODO: Verify audio for VoIP call.
+      self.ad.log.info('Resuming (unholding) the transactional VoIP call')
+      self.ad.tele.setCallActive(voip_call_id)
+      self.ad.log.info('Transactional VoIP call is active again')
 
-      self.ad.log.info('Disconnecting the self-managed call')
-      self.ad.tele.disconnectSelfManagedCall()
-      self.ad.log.info('Self-managed call is disconnected')
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.getAudioMode() == telecom_utils.AudioMode.MODE_IN_COMMUNICATION,
+          error_msg=f'{self.ad} Failed to switch to MODE_IN_COMMUNICATION',
+          timeout=datetime.timedelta(seconds=5)
+      )
+      self.ad.log.info('Verifying hardware audio path is established')
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.isAudioPathActive(),
+          error_msg=f'{self.ad} Audio is not active (no recording/playing detected)',
+          timeout=datetime.timedelta(seconds=3)
+      )
+      self.ad.log.info('Disconnecting the transactional VoIP call')
+      self.ad.tele.hangupTransactionalCall(voip_call_id)
 
-      time.sleep(3)  # TODO: Verify VoIP call is ended and no audio.
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.getTransactionCallState(voip_call_id)
+          == telecom_utils.CallState.STATE_DISCONNECTED,
+          error_msg=(
+              f'{self.ad} Failed to get the call state to'
+              f' {telecom_utils.CallState.STATE_DISCONNECTED}'
+          ),
+          timeout=telecom_utils.WAIT_CALL_CONNECTED_TIMEOUT,
+      )
+      self.ad.log.info('Transactional VoIP call is disconnected')
+
+      self.ad.log.info('Verifying system audio is back to MODE_NORMAL (0)')
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.getAudioMode() == telecom_utils.AudioMode.MODE_NORMAL,
+          error_msg=f'{self.ad} Failed to reset audio mode to MODE_NORMAL after call ended',
+          timeout=datetime.timedelta(seconds=5)
+      )
+      self.ad.log.info('Verifying hardware audio path is established')
+      telecom_utils.wait_until_or_assert(
+          lambda: self.ad.tele.isAudioPathActive(),
+          error_msg=f'{self.ad} Audio is not active (no recording/playing detected)',
+          timeout=datetime.timedelta(seconds=3)
+      )
+      self.ad.log.info('System audio resources released successfully (No Audio)')
+
     finally:
-      self.ad.tele.unregisterPhoneAccounts()
+      self.ad.log.info('Cleaning up: Unregistering transactional phone account')
+      self.ad.tele.unregisterTransactionalPhoneAccount()
       telecom_utils.reset_default_dialer(self.ref)
 
 

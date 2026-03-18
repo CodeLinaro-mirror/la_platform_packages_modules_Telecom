@@ -26,5 +26,8 @@ python_test_host {
         unit_test: false,
         runner: "mobly",
     },
-    test_suites: ["general-tests"],
+    test_suites: [
+        "general-tests",
+        "cts-v-host",
+    ],
 }

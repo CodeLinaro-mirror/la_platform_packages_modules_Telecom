@@ -26,10 +26,26 @@ from mobly.controllers import android_device
 
 _DELAY_BETWEEN_ACTIONS = datetime.timedelta(seconds=1)
 _DELAY_BETWEEN_CALL_STATE_CHECKS = datetime.timedelta(seconds=1)
-_WAIT_CALL_CONNECTED_TIMEOUT = datetime.timedelta(seconds=10)
+WAIT_CALL_CONNECTED_TIMEOUT = datetime.timedelta(seconds=10)
 _WAIT_CALL_DISCONNECTED_TIMEOUT = datetime.timedelta(seconds=10)
 _WAIT_CALL_RINGING_TIMEOUT = datetime.timedelta(seconds=30)
 WAIT_CALL_ACTIVE_TIMEOUT  = datetime.timedelta(seconds=15)
+
+@enum.unique
+class CallAttributes(enum.IntEnum):
+  """A set of properties that define a new Call.
+
+  https://developer.android.com/reference/android/telecom/CallAttributes
+
+  Attributes:
+    DIRECTION_UNKNOWN: Unknown call direction.
+    DIRECTION_INCOMING: Incoming call.
+    DIRECTION_OUTGOING: Outgoing call.
+  """
+
+  DIRECTION_UNKNOWN = 0
+  DIRECTION_INCOMING = 1
+  DIRECTION_OUTGOING = 2
 
 @enum.unique
 class CallState(enum.IntEnum):
@@ -48,6 +64,38 @@ class CallState(enum.IntEnum):
   STATE_AUDIO_PROCESSING = 12
   STATE_SIMULATED_RINGING = 13
 
+@enum.unique
+class AudioMode(enum.IntEnum):
+  """Call configuration audio path
+
+  Attributes:
+    MODE_NORMAL: Normal mode.
+    MODE_RINGTONE: Ringing mode.
+    MODE_IN_CALL: Traditional voice call mode.
+    MODE_IN_COMMUNICATION: Audio communication mode.
+    MODE_CALL_SCREENING: Call filtering mode.
+  """
+
+  MODE_NORMAL = 0
+  MODE_RINGTONE = 1
+  MODE_IN_CALL = 2
+  MODE_IN_COMMUNICATION = 3
+  MODE_CALL_SCREENING = 4
+
+@enum.unique
+class CallMediaType(enum.IntEnum):
+  """Call Type.
+
+  https://developer.android.com/reference/android/telecom/CallAttributes
+
+  Attributes:
+    AUDIO_CALL: Used when answering or dialing a call to indicate that the call
+      does not have a video component.
+    VIDEO_CALL: Indicates video transmission is supported.
+  """
+
+  AUDIO_CALL = 1
+  VIDEO_CALL = 2
 
 @enum.unique
 class CallType(enum.IntEnum):
@@ -102,7 +150,7 @@ def originate_call(
       lambda: ad.tele.telecomGetCallState(remote_phone_number)
       == CallState.STATE_DIALING,
       error_msg=f'{ad} Failed to place call to {remote_phone_number}',
-      timeout=_WAIT_CALL_CONNECTED_TIMEOUT,
+      timeout=WAIT_CALL_CONNECTED_TIMEOUT,
   )
   ad.log.info(f'Call with {remote_phone_number} is placed')
 
@@ -126,7 +174,7 @@ def terminate_call(
       lambda: ad.tele.telecomGetCallState(remote_phone_number)
       == CallState.STATE_ACTIVE,
       error_msg=f'{ad} Failed to accept call from {remote_phone_number}',
-      timeout=_WAIT_CALL_CONNECTED_TIMEOUT,
+      timeout=WAIT_CALL_CONNECTED_TIMEOUT,
   )
   ad.log.info(f'Call from {remote_phone_number} is accepted')
 
@@ -223,3 +271,33 @@ def force_cleanup(ad: android_device.AndroidDevice) -> None:
         ad.log.exception('Failed to reset default dialer.')
 
     ad.log.info('Device cleanup complete.')
+
+def verify_voip_call_active(
+    ad: android_device.AndroidDevice,
+    call_id: str,
+    call_direction: CallAttributes,
+        expected_call_count: int = 1,
+) -> None:
+  """Verifies the VoIP call state is STATE_ACTIVE."""
+  wait_until_or_assert(
+      lambda: ad.tele.getTransactionCallState(call_id)
+      == CallState.STATE_ACTIVE,
+      error_msg=(
+          f'{ad} Failed to set the call state to {CallState.STATE_ACTIVE}'
+      ),
+      timeout=WAIT_CALL_CONNECTED_TIMEOUT,
+  )
+  # Verify the call count is 1 and the call direction is outgoing.
+  call_count = ad.tele.getTransactionalCallCount()
+  asserts.assert_equal(
+      call_count,
+      expected_call_count,
+      f'Current transactional call count is {call_count} but expected 1',
+  )
+  call_count_in_direction = ad.tele.getNumberOfCallsInDirection(call_direction)
+  asserts.assert_equal(
+      call_count_in_direction,
+      expected_call_count,
+      f'Current call count in direction {call_direction} is'
+      f' {call_count_in_direction} but expected 1',
+  )

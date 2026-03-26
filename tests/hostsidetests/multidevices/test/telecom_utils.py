@@ -122,6 +122,36 @@ class CallType(enum.IntEnum):
   VOWIFI = 4
 
 
+def has_feature(ad: android_device.AndroidDevice, feature: str) -> bool:
+  """Checks if the device has the specified feature."""
+  return feature.encode() in ad.adb.shell(['pm', 'list', 'features'])
+
+
+def skip_if_no_feature(
+    ad: android_device.AndroidDevice, feature: str
+) -> None:
+  """Skips the test if the device does not support the specified feature."""
+  asserts.skip_if(
+      not has_feature(ad, feature), f'{ad} must support {feature}'
+  )
+
+
+def skip_if_has_feature(
+    ad: android_device.AndroidDevice, feature: str
+) -> None:
+  """Skips the test if the device supports the specified feature."""
+  asserts.skip_if(
+      has_feature(ad, feature), f'{ad} must not support {feature}'
+  )
+
+
+def skip_if_not_voice_capable(ad: android_device.AndroidDevice) -> None:
+  """Skips the test if the device is not voice capable."""
+  asserts.skip_if(
+      not ad.tele.telephonyIsVoiceCapable(), f'{ad} must be voice capable'
+  )
+
+
 def wait_until_or_assert(
     condition: Callable[[], bool],
     error_msg: str,

@@ -124,7 +124,19 @@ class CallType(enum.IntEnum):
 
 def has_feature(ad: android_device.AndroidDevice, feature: str) -> bool:
   """Checks if the device has the specified feature."""
-  return feature.encode() in ad.adb.shell(['pm', 'list', 'features'])
+  return (
+      f'feature:{feature}\n'.encode('utf-8')
+      in ad.adb.shell(['pm', 'list', 'features'])
+  )
+
+
+def abort_class_if_no_feature(
+    ad: android_device.AndroidDevice, feature: str
+) -> None:
+  """Aborts the class if the device does not support the specified feature."""
+  asserts.abort_class_if(
+      not has_feature(ad, feature), f'{ad} must support {feature}'
+  )
 
 
 def skip_if_no_feature(

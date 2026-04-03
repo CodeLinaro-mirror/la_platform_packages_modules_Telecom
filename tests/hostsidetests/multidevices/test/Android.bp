@@ -20,11 +20,15 @@ python_test_host {
     libs: [
         "mobly",
         "telecom_utils",
+        "platform-test-py-annotations",
     ],
     device_common_data: [":telecom_mobly_snippet"],
     test_options: {
         unit_test: false,
         runner: "mobly",
     },
-    test_suites: ["general-tests"],
+    test_suites: [
+        "general-tests",
+        "cts-v-host",
+    ],
 }

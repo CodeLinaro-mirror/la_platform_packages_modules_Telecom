@@ -198,7 +198,7 @@ class CtsTelecomTest(base_test.BaseTestClass):
       )
 
       self.ad.log.info('Adding an incoming VoIP call')
-      voip_call_id = self.ad.tele.addIncomingVoipCall(self.ref.phone_number)
+      voip_call_id = self.ad.tele.addIncomingVoipCall("5550101")
 
       telecom_utils.wait_until_or_assert(
           lambda: self.ad.tele.getTransactionCallState(voip_call_id)
@@ -236,7 +236,6 @@ class CtsTelecomTest(base_test.BaseTestClass):
           False,  # shouldDefaultDialerSet
       )
       self.ad.log.info('Call with %s is placed', self.ref.phone_number)
-
       telecom_utils.terminate_call(self.ref, self.ad.phone_number)
 
       telecom_utils.wait_until_or_assert(

@@ -19,6 +19,7 @@ import datetime
 import logging
 import time
 
+from android.platform.test.annotations import ApiTest, CddTest
 from mobly import asserts
 from mobly import base_test
 from mobly import records
@@ -33,6 +34,10 @@ import call_audio_state
 _TELECOM_SNIPPET_PKG = 'com.google.snippet.telecom'
 
 _IN_CALL_ACTIVITY = 'com.google.snippet.telecom/.InCallActivity'
+
+_FEATURE_TELEPHONY = 'android.hardware.telephony'
+_FEATURE_TELEPHONY_CALLING = 'android.hardware.telephony.calling'
+_FEATURE_WATCH = 'android.hardware.type.watch'
 
 _IN_CALL_DURATION = datetime.timedelta(seconds=10)
 _WAIT_CALL_RINGING_TIMEOUT = datetime.timedelta(seconds=30)
@@ -50,6 +55,10 @@ class CtsTelecomTest(base_test.BaseTestClass):
   def setup_class(self) -> None:
     self.ads = self.register_controller(android_device, min_number=2)
     self.ad, self.ref, *_ = self.ads
+
+    for device in (self.ad, self.ref):
+      telecom_utils.abort_class_if_no_feature(device, _FEATURE_TELEPHONY)
+
     mobly_utils.concurrent_exec(
         self._setup_android_device,
         [[self.ad], [self.ref]],
@@ -65,7 +74,6 @@ class CtsTelecomTest(base_test.BaseTestClass):
 
     self.ad.phone_number = telecom_utils.get_phone_number(self.ad, self.user_params)
     self.ref.phone_number = telecom_utils.get_phone_number(self.ref, self.user_params)
-
 
   def teardown_test(self) -> None:
     mobly_utils.concurrent_exec(
@@ -106,8 +114,13 @@ class CtsTelecomTest(base_test.BaseTestClass):
         return ''
       raise
 
+  @ApiTest(apis=['android.telecom.InCallService()'])
   def test_incall_ui_shows_when_screen_locked(self) -> None:
     """Tests the InCallService visually appears above the lock screen."""
+    for device in (self.ad, self.ref):
+      telecom_utils.skip_if_no_feature(device, _FEATURE_TELEPHONY)
+      telecom_utils.skip_if_not_voice_capable(device)
+
     mobly_utils.concurrent_exec(
         telecom_utils.set_default_dialer,
         [[self.ad, _TELECOM_SNIPPET_PKG], [self.ref, _TELECOM_SNIPPET_PKG]],
@@ -162,8 +175,15 @@ class CtsTelecomTest(base_test.BaseTestClass):
           raise_on_exception=True,
       )
 
+  @CddTest(requirements=['3.2.3.5/C-2-2'])
+  @ApiTest(apis=['android.telecom.ConnectionService()'])
   def test_call_audio_for_voice_and_voip_calls(self) -> None:
     """Tests call audio for voice and VoIP calls."""
+    for device in (self.ad, self.ref):
+      telecom_utils.skip_if_no_feature(device, _FEATURE_TELEPHONY_CALLING)
+      telecom_utils.skip_if_has_feature(device, _FEATURE_WATCH)
+      telecom_utils.skip_if_not_voice_capable(device)
+
     try:
       mobly_utils.concurrent_exec(
           telecom_utils.set_default_dialer,

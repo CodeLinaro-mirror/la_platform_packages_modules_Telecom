@@ -55,10 +55,6 @@ class CtsTelecomTest(base_test.BaseTestClass):
   def setup_class(self) -> None:
     self.ads = self.register_controller(android_device, min_number=2)
     self.ad, self.ref, *_ = self.ads
-
-    for device in (self.ad, self.ref):
-      telecom_utils.abort_class_if_no_feature(device, _FEATURE_TELEPHONY)
-
     mobly_utils.concurrent_exec(
         self._setup_android_device,
         [[self.ad], [self.ref]],
@@ -74,6 +70,7 @@ class CtsTelecomTest(base_test.BaseTestClass):
 
     self.ad.phone_number = telecom_utils.get_phone_number(self.ad, self.user_params)
     self.ref.phone_number = telecom_utils.get_phone_number(self.ref, self.user_params)
+
 
   def teardown_test(self) -> None:
     mobly_utils.concurrent_exec(

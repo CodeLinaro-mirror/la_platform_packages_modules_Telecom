@@ -175,7 +175,7 @@ class CtsTelecomTest(base_test.BaseTestClass):
           raise_on_exception=True,
       )
 
-  @CddTest(requirements=['3.2.3.5/C-2-2', '7.4.4/C-1-2'])
+  @CddTest(requirements=['3.2.3.5/C-2-2', '7.4.1.2/C-1-1'])
   @ApiTest(apis=['android.telecom.ConnectionService()'])
   def test_call_audio_for_voice_and_voip_calls(self) -> None:
     """Tests call audio for voice and VoIP calls."""

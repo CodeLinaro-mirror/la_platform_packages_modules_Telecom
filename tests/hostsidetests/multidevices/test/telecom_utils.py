@@ -32,9 +32,13 @@ _WAIT_CALL_RINGING_TIMEOUT = datetime.timedelta(seconds=30)
 WAIT_CALL_ACTIVE_TIMEOUT  = datetime.timedelta(seconds=15)
 
 _ERROR_MSG_FAILED_TO_RECEIVE_CALL = (
-  '{ad} Failed to receive call from {remote_phone_number}. Possible reasons:\n'
-  '1. If you configured `dut_phone_number`, whether the configured value is correct.\n'
-  '2. Whether the 2 devices can make phone calls correctly.\n'
+    '{ad} Failed to receive call from {remote_phone_number} within {timeout} seconds. '
+    'Possible reasons:\n'
+    '1. If you configured `dut_phone_number`, whether the configured value is correct.\n'
+    '2. Whether the 2 devices can make phone calls correctly.\n'
+    '3. Concurrency conflict: An active VoIP/Transactional call might be blocking '
+    'the SIM call if holdable capabilities (e.g., SUPPORTS_SET_INACTIVE) are not '
+    'correctly signaled.'
 )
 
 @enum.unique
@@ -220,7 +224,9 @@ def terminate_call(
       lambda: ad.tele.telecomGetCallState(call_id)
       == CallState.STATE_RINGING,
       error_msg=_ERROR_MSG_FAILED_TO_RECEIVE_CALL.format(
-          ad=ad, remote_phone_number=remote_phone_number
+        ad=ad,
+        remote_phone_number=remote_phone_number,
+        timeout=_WAIT_CALL_RINGING_TIMEOUT.total_seconds()
       ),
       timeout=_WAIT_CALL_RINGING_TIMEOUT,
   )

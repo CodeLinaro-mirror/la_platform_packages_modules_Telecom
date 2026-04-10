@@ -182,7 +182,9 @@ public class TelecomTransactionalSnippet implements Snippet {
     if (handle == null) registerTransactionalPhoneAccount();
     Uri address = Uri.fromParts(DEFAULT_SCHEME, phoneNumber, null);
     CallAttributes attributes = new CallAttributes.Builder(
-        handle, CallAttributes.DIRECTION_OUTGOING, CALL_DISPLAY_NAME, address).build();
+        handle, CallAttributes.DIRECTION_OUTGOING, CALL_DISPLAY_NAME, address)
+        .setCallCapabilities(CallAttributes.SUPPORTS_SET_INACTIVE)
+        .build();
     return internalAddCall(attributes);
   }
 
@@ -191,7 +193,9 @@ public class TelecomTransactionalSnippet implements Snippet {
     if (handle == null) registerTransactionalPhoneAccount();
     Uri address = Uri.fromParts(DEFAULT_SCHEME, phoneNumber, null);
     CallAttributes attributes = new CallAttributes.Builder(
-        handle, CallAttributes.DIRECTION_INCOMING, CALL_DISPLAY_NAME, address).build();
+        handle, CallAttributes.DIRECTION_INCOMING, CALL_DISPLAY_NAME, address)
+        .setCallCapabilities(CallAttributes.SUPPORTS_SET_INACTIVE)
+        .build();
     return internalAddCall(attributes);
   }
 

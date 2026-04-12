@@ -143,7 +143,7 @@ class CtsTelecomTest(base_test.BaseTestClass):
       self.ad.log.info('Screen is locked')
 
       # Reference phone makes a call to the test phone.
-      telecom_utils.originate_call(self.ref, self.ad.phone_number)
+      ref_call_id = telecom_utils.originate_call(self.ref, self.ad.phone_number)
 
       telecom_utils.wait_until_or_assert(
           lambda: _IN_CALL_ACTIVITY in self._get_current_activity(self.ad),
@@ -154,11 +154,11 @@ class CtsTelecomTest(base_test.BaseTestClass):
       )
       self.ad.log.info('In-call UI is shown when screen is locked')
 
-      telecom_utils.terminate_call(self.ad, self.ref.phone_number)
+      ad_call_id = telecom_utils.terminate_call(self.ad, self.ref.phone_number)
       telecom_utils.monitor_call(
-          self.ad, self.ref.phone_number, _IN_CALL_DURATION
+          self.ad, ad_call_id, _IN_CALL_DURATION
       )
-      telecom_utils.end_call(self.ref, self.ad.phone_number)
+      telecom_utils.end_call(self.ref, ref_call_id)
     finally:
       self.ad.log.info('Clear screen lock')
       self.ad.adb.shell(['locksettings', 'clear', '--old', pin_code])
@@ -198,7 +198,7 @@ class CtsTelecomTest(base_test.BaseTestClass):
       )
 
       self.ad.log.info('Adding an incoming VoIP call')
-      voip_call_id = self.ad.tele.addIncomingVoipCall(self.ref.phone_number)
+      voip_call_id = self.ad.tele.addIncomingVoipCall("5550101")
 
       telecom_utils.wait_until_or_assert(
           lambda: self.ad.tele.getTransactionCallState(voip_call_id)
@@ -229,15 +229,14 @@ class CtsTelecomTest(base_test.BaseTestClass):
 
       # Use default dialer to make a call.
       self.ad.log.info('Originating call to %s', self.ref.phone_number)
-      self.ad.tele.telecomPlaceCall(
+      ad_sim_call_id = self.ad.tele.telecomPlaceCall(
           self.ref.phone_number,
           False,  # startWithSpeakerphone
           0,  # videoState
-          False,  # shouldDefaultDialerSet
+          True,  # shouldDefaultDialerSet
       )
       self.ad.log.info('Call with %s is placed', self.ref.phone_number)
-
-      telecom_utils.terminate_call(self.ref, self.ad.phone_number)
+      ref_sim_call_id = telecom_utils.terminate_call(self.ref, self.ad.phone_number)
 
       telecom_utils.wait_until_or_assert(
           lambda: self.ad.tele.getAudioMode() == telecom_utils.AudioMode.MODE_IN_CALL,
@@ -250,10 +249,11 @@ class CtsTelecomTest(base_test.BaseTestClass):
           error_msg=f'{self.ad} Audio is not active (no recording/playing detected)',
           timeout=datetime.timedelta(seconds=3)
       )
-      telecom_utils.end_call(self.ref, self.ad.phone_number)
+      self.ad.log.info('Ending SIM call with ID: %s', ref_sim_call_id)
+      telecom_utils.end_call(self.ref, ref_sim_call_id)
 
       telecom_utils.wait_until_or_assert(
-          lambda: self.ad.tele.telecomGetCallState(self.ref.phone_number)
+          lambda: self.ad.tele.telecomGetCallState(ad_sim_call_id)
           == telecom_utils.CallState.STATE_DISCONNECTED,
           error_msg=(
               f'{self.ad} Failed to end the ongoing Mobile call with'

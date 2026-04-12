@@ -96,6 +96,8 @@ public class TelecomTransactionalSnippet implements Snippet {
 
   private static final ConcurrentHashMap<String, TelecomCtsVoipCall> mCalls =
       new ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<CallControl, String> mControlToIdMap =
+      new ConcurrentHashMap<>();
 
   private static final String ACCOUNT_ID = "mobly_transactional_account";
   private static final String DEFAULT_SCHEME = "Mobly";
@@ -129,6 +131,7 @@ public class TelecomTransactionalSnippet implements Snippet {
     if (call != null) {
       Log.i("handleCallDisconnected: Cleaning up " + callId);
       call.callState = Call.STATE_DISCONNECTED;
+      mControlToIdMap.remove(call.control);
       mCalls.remove(callId);
     }
   }
@@ -232,7 +235,7 @@ public class TelecomTransactionalSnippet implements Snippet {
         TelecomCtsVoipCall call = mCalls.get(callId);
         boolean shouldAccept = (call != null) && call.shouldAcceptRequests;
         if (shouldAccept) {
-          updateCallState(callIdRef.get(), Call.STATE_ACTIVE);
+          updateCallState(callIdRef.get(), Call.STATE_HOLDING);
         }
         callback.accept(shouldAccept);
       }
@@ -312,6 +315,7 @@ public class TelecomTransactionalSnippet implements Snippet {
             callControl, attributes.getDirection(), initialState);
 
         mCalls.put(callId, newCall);
+        mControlToIdMap.put(callControl, callId);
         callRef.set(newCall);
         latch.countDown();
       }

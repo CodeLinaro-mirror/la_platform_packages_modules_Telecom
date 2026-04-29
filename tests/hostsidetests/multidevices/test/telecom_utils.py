@@ -31,6 +31,12 @@ _WAIT_CALL_DISCONNECTED_TIMEOUT = datetime.timedelta(seconds=10)
 _WAIT_CALL_RINGING_TIMEOUT = datetime.timedelta(seconds=30)
 WAIT_CALL_ACTIVE_TIMEOUT  = datetime.timedelta(seconds=15)
 
+_ERROR_MSG_FAILED_TO_RECEIVE_CALL = (
+  '{ad} Failed to receive call from {remote_phone_number}. Possible reasons:\n'
+  '1. If you configured `dut_phone_number`, whether the configured value is correct.\n'
+  '2. Whether the 2 devices can make phone calls correctly.\n'
+)
+
 @enum.unique
 class CallAttributes(enum.IntEnum):
   """A set of properties that define a new Call.
@@ -116,6 +122,36 @@ class CallType(enum.IntEnum):
   VOWIFI = 4
 
 
+def has_feature(ad: android_device.AndroidDevice, feature: str) -> bool:
+  """Checks if the device has the specified feature."""
+  return feature.encode() in ad.adb.shell(['pm', 'list', 'features'])
+
+
+def skip_if_no_feature(
+    ad: android_device.AndroidDevice, feature: str
+) -> None:
+  """Skips the test if the device does not support the specified feature."""
+  asserts.skip_if(
+      not has_feature(ad, feature), f'{ad} must support {feature}'
+  )
+
+
+def skip_if_has_feature(
+    ad: android_device.AndroidDevice, feature: str
+) -> None:
+  """Skips the test if the device supports the specified feature."""
+  asserts.skip_if(
+      has_feature(ad, feature), f'{ad} must not support {feature}'
+  )
+
+
+def skip_if_not_voice_capable(ad: android_device.AndroidDevice) -> None:
+  """Skips the test if the device is not voice capable."""
+  asserts.skip_if(
+      not ad.tele.telephonyIsVoiceCapable(), f'{ad} must be voice capable'
+  )
+
+
 def wait_until_or_assert(
     condition: Callable[[], bool],
     error_msg: str,
@@ -163,7 +199,9 @@ def terminate_call(
   wait_until_or_assert(
       lambda: ad.tele.telecomGetCallState(remote_phone_number)
       == CallState.STATE_RINGING,
-      error_msg=f'{ad} Failed to receive call from {remote_phone_number}',
+      error_msg=_ERROR_MSG_FAILED_TO_RECEIVE_CALL.format(
+          ad=ad, remote_phone_number=remote_phone_number
+      ),
       timeout=_WAIT_CALL_RINGING_TIMEOUT,
   )
   ad.log.info(f'Call from {remote_phone_number} is ringing')

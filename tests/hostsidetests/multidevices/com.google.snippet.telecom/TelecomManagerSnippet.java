@@ -37,9 +37,12 @@ import android.telecom.Connection;
 import android.telecom.PhoneAccount;
 import android.telecom.TelecomManager;
 import android.telecom.VideoProfile;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.RequiresPermission;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.google.android.mobly.snippet.Snippet;
+import com.google.android.mobly.snippet.event.SnippetEvent;
 import com.google.android.mobly.snippet.rpc.Rpc;
 import com.google.android.mobly.snippet.rpc.RpcDefault;
 import java.time.Duration;
@@ -77,7 +80,7 @@ public class TelecomManagerSnippet implements Snippet {
   private static final String TAG = "TelecomManagerSnippet";
   private static final Duration AUDIO_STATE_TIMEOUT = Duration.ofSeconds(15);
   private static final Duration END_CALL_TIMEOUT = Duration.ofSeconds(5);
-  private static final Duration INCOMING_CALL_TIMEOUT = Duration.ofSeconds(5);
+  private static final Duration INCOMING_CALL_TIMEOUT = Duration.ofSeconds(15);
   private static final Duration OUTGOING_CALL_TIMEOUT = Duration.ofSeconds(5);
   private static final Uri TEST_DIAL_NUMBER = Uri.fromParts("tel", "5551212", null);
 
@@ -108,9 +111,9 @@ public class TelecomManagerSnippet implements Snippet {
   }
 
   @Rpc(description = "Gets the state of the call from the provided address.")
-  public int telecomGetCallState(String phoneNumber) throws TelecomManagerSnippetException {
+  public int telecomGetCallState(String callId) throws TelecomManagerSnippetException {
     throwIfNotDefaultDialer();
-    Call call = InCallServiceImpl.getCallByPhoneNumber(phoneNumber);
+    Call call = InCallServiceImpl.getCallById(callId);;
     if (call == null) {
       return Call.STATE_DISCONNECTED;
     }
@@ -119,13 +122,13 @@ public class TelecomManagerSnippet implements Snippet {
 
   @RequiresPermission(anyOf = {ANSWER_PHONE_CALLS, MODIFY_PHONE_STATE})
   @Rpc(description = "Accepts the incoming call from the provided address.")
-  public void telecomAcceptRingingCall(String phoneNumber, @RpcDefault("0") Integer videoState)
+  public void telecomAcceptRingingCall(String callId, @RpcDefault("0") Integer videoState)
       throws TelecomManagerSnippetException, TimeoutException {
     throwIfNotDefaultDialer();
-    Call call = InCallServiceImpl.getCallByPhoneNumber(phoneNumber);
+    Call call = InCallServiceImpl.getCallById(callId);
     if (call == null) {
       throw new TelecomManagerSnippetException(
-          "No incoming call found for phone number: " + phoneNumber);
+          "No incoming call found for ID: " + callId);
     }
     call.answer(videoState);
     WaitUtils.waitForSnippetEvent(
@@ -134,14 +137,13 @@ public class TelecomManagerSnippet implements Snippet {
         /* timeoutMs= */ INCOMING_CALL_TIMEOUT.toMillis(),
         /* predicate= */ event ->
             event.getData().getInt("state") == Call.STATE_ACTIVE
-                && InCallServiceImpl.arePhoneNumbersEqual(
-                    event.getData().getString("phoneNumber"), phoneNumber),
+                && callId.equals(event.getData().getString("callId")),
         /* errorMessage= */ "Timed out waiting for incoming call to be connected.");
   }
 
   @RequiresPermission(CALL_PHONE)
   @Rpc(description = "Places a new outgoing call to the provided address.")
-  public void telecomPlaceCall(
+  public String telecomPlaceCall(
       String phoneNumber,
       @RpcDefault("false") Boolean startWithSpeakerphone,
       @RpcDefault("0") Integer videoState,
@@ -156,32 +158,34 @@ public class TelecomManagerSnippet implements Snippet {
     extras.putInt(EXTRA_START_CALL_WITH_VIDEO_STATE, videoState);
     telecomManager.placeCall(address, extras);
     if (shouldDefaultDialerSet) {
-      WaitUtils.waitForSnippetEvent(
-          /* callbackId= */ InCallServiceImpl.CALLBACK_ID,
-          /* eventName= */ InCallServiceImpl.CALL_STATE_CALLBACK_KEY,
-          /* timeoutMs= */ OUTGOING_CALL_TIMEOUT.toMillis(),
-          /* predicate= */ event ->
-              InCallServiceImpl.arePhoneNumbersEqual(
-                      event.getData().getString("phoneNumber"), phoneNumber)
-                  && (event.getData().getInt("state") == Call.STATE_DIALING
-                      || event.getData().getInt("state") == Call.STATE_ACTIVE),
-          /* errorMessage= */ "Timed out waiting for outgoing call to be connected.");
+      SnippetEvent event = WaitUtils.waitForSnippetEvent(
+                    /* callbackId= */ InCallServiceImpl.CALLBACK_ID,
+                    /* eventName= */ InCallServiceImpl.CALL_STATE_CALLBACK_KEY,
+                    /* timeoutMs= */ OUTGOING_CALL_TIMEOUT.toMillis(),
+                    /* predicate= */ e ->
+                        InCallServiceImpl.arePhoneNumbersEqual(
+                                e.getData().getString("phoneNumber"), phoneNumber)
+                            && (e.getData().getInt("state") == Call.STATE_DIALING
+                                || e.getData().getInt("state") == Call.STATE_ACTIVE),
+                    /* errorMessage= */ "Timed out waiting for outgoing call to be connected.");
+      return event.getData().getString("callId");
     }
+    return null;
   }
 
   @RequiresPermission(ANSWER_PHONE_CALLS)
   @Rpc(description = "Ends the ongoing call from the provided address.")
-  public void telecomEndCall(String phoneNumber)
+  public void telecomEndCall(String callId)
       throws TelecomManagerSnippetException, TimeoutException {
     throwIfNotDefaultDialer();
-    Call call = InCallServiceImpl.getCallByPhoneNumber(phoneNumber);
+    Call call = InCallServiceImpl.getCallById(callId);
     if (call == null) {
       throw new TelecomManagerSnippetException(
-          "No active call found for phone number: " + phoneNumber);
+          "No active call found for ID: " + callId);
     }
     call.disconnect();
     WaitUtils.waitUntilTrue(
-        /* supplier= */ () -> InCallServiceImpl.getCallByPhoneNumber(phoneNumber) == null,
+        /* supplier= */ () -> InCallServiceImpl.getCallById(callId) == null,
         /* timeoutInMillis= */ END_CALL_TIMEOUT.toMillis(),
         /* errorMessage= */ "Timed out waiting for ongoing call to be disconnected.");
   }
@@ -200,9 +204,9 @@ public class TelecomManagerSnippet implements Snippet {
   }
 
   @Rpc(description = "Returns the type of the call with the provided address.")
-  public int telecomGetCallType(String phoneNumber) throws TelecomManagerSnippetException {
+  public int telecomGetCallType(String callId) throws TelecomManagerSnippetException {
     throwIfNotDefaultDialer();
-    Call call = InCallServiceImpl.getCallByPhoneNumber(phoneNumber);
+    Call call = InCallServiceImpl.getCallById(callId);
     if (call == null) {
       return CallType.CALL_TYPE_UNKNOWN.getValue();
     }
@@ -288,6 +292,11 @@ public class TelecomManagerSnippet implements Snippet {
     if (inCallService != null) {
       inCallService.setAudioRoute(audioRoute);
     }
+  }
+
+  @Rpc(description = "Finds a call ID by phone number.")
+  public String getCallIdByPhoneNumber(String phoneNumber) {
+    return InCallServiceImpl.getCallIdByNumber(phoneNumber);
   }
 
   private void requestCallEndpointChange(int endpointType) throws TelecomManagerSnippetException {

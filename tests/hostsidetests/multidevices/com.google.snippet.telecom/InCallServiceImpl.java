@@ -33,6 +33,14 @@ import com.google.android.mobly.snippet.event.SnippetEvent;
 import com.google.android.mobly.snippet.util.Log;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Collections;
+import java.util.concurrent.ConcurrentHashMap;
+
+import java.util.UUID;
+
+import androidx.annotation.Nullable;
+import androidx.annotation.NonNull;
 
 /**
  * InCallService implementation for Mobly Snippet.
@@ -50,8 +58,11 @@ public class InCallServiceImpl extends InCallService {
       "IN_CALL_SERVICE_AUDIO_STATE_SNIPPET_EVENT_CALLBACK_KEY";
 
   private static final Context context = InstrumentationRegistry.getInstrumentation().getContext();
-  private static final List<Call> activeCalls = new ArrayList<>();
   private final List<CallEndpoint> availableEndpoints = new ArrayList<>();
+  private static final Map<String, Call> activeCallsMap =
+          new java.util.concurrent.ConcurrentHashMap<>();
+  private static final Map<Call, String> callToIdMap =
+          new java.util.concurrent.ConcurrentHashMap<>();
 
   @SuppressWarnings("NonFinalStaticField")
   private static InCallServiceImpl inCallServiceInstance;
@@ -62,6 +73,11 @@ public class InCallServiceImpl extends InCallService {
     eventCache = EventCache.getInstance();
     inCallServiceInstance = this;
   }
+
+  public static Call getCallById(String callId) {
+    if (callId == null) return null;
+    return activeCallsMap.get(callId);
+}
 
   public static InCallServiceImpl getInstance() {
     return inCallServiceInstance;
@@ -84,7 +100,9 @@ public class InCallServiceImpl extends InCallService {
   @Override
   public void onCallAdded(Call call) {
     super.onCallAdded(call);
-    activeCalls.add(call);
+    String callId = UUID.randomUUID().toString();
+    activeCallsMap.put(callId, call);
+    callToIdMap.put(call, callId);
     startInCallActivity();
 
     call.registerCallback(
@@ -93,6 +111,7 @@ public class InCallServiceImpl extends InCallService {
           public void onStateChanged(Call call, int state) {
             SnippetEvent event = new SnippetEvent(CALLBACK_ID, CALL_STATE_CALLBACK_KEY);
             event.getData().putInt("state", state);
+            event.getData().putString("callId", callId);
             event
                 .getData()
                 .putString("phoneNumber", call.getDetails().getHandle().getSchemeSpecificPart());
@@ -104,7 +123,10 @@ public class InCallServiceImpl extends InCallService {
   @Override
   public void onCallRemoved(Call call) {
     super.onCallRemoved(call);
-    activeCalls.remove(call);
+    String callId = callToIdMap.remove(call);
+    if (callId != null) {
+        activeCallsMap.remove(callId);
+    }
     finishInCallActivity();
   }
 
@@ -114,12 +136,12 @@ public class InCallServiceImpl extends InCallService {
   }
 
   public static List<Call> getActiveCalls() {
-    return activeCalls;
+    return new ArrayList<>(activeCallsMap.values());
   }
 
   @Nullable
   public static Call getCallByPhoneNumber(String phoneNumber) {
-    for (Call call : activeCalls) {
+    for (Call call : activeCallsMap.values()) {
       if (arePhoneNumbersEqual(
           call.getDetails().getHandle().getSchemeSpecificPart(), phoneNumber)) {
         return call;
@@ -158,6 +180,19 @@ public class InCallServiceImpl extends InCallService {
     availableEndpoints.clear();
     availableEndpoints.addAll(currentAvailableEndpoints);
     Log.d("onAvailableCallEndpointsChanged: " + availableEndpoints);
+  }
+
+  public static String getCallIdByNumber(String phoneNumber) {
+    for (Map.Entry<String, Call> entry : activeCallsMap.entrySet()) {
+        Call call = entry.getValue();
+        if (call != null && call.getDetails() != null && call.getDetails().getHandle() != null) {
+            String currentNumber = call.getDetails().getHandle().getSchemeSpecificPart();
+            if (PhoneNumberUtils.compare(currentNumber, phoneNumber)) {
+                return entry.getKey();
+            }
+        }
+    }
+    return null;
   }
 
   public List<CallEndpoint> getAvailableEndpoints() {

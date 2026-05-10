@@ -63,5 +63,17 @@ public class TelephonyManagerSnippet implements Snippet {
 
     return phoneNumber;
   }
+
+  @Rpc(description = "Returns whether the device is voice-capable")
+  public boolean telephonyIsVoiceCapable() {
+    try {
+      if (telephonyManager == null) {
+        return false;
+      }
+      return telephonyManager.isVoiceCapable();
+    } catch (UnsupportedOperationException uoe) {
+      return false;
+    }
+  }
 }
 

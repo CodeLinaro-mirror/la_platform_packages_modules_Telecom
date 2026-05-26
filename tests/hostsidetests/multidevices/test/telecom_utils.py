@@ -26,7 +26,7 @@ from mobly.controllers import android_device
 
 _DELAY_BETWEEN_ACTIONS = datetime.timedelta(seconds=1)
 _DELAY_BETWEEN_CALL_STATE_CHECKS = datetime.timedelta(seconds=1)
-WAIT_CALL_CONNECTED_TIMEOUT = datetime.timedelta(seconds=10)
+WAIT_CALL_CONNECTED_TIMEOUT = datetime.timedelta(seconds=20)
 _WAIT_CALL_DISCONNECTED_TIMEOUT = datetime.timedelta(seconds=10)
 _WAIT_CALL_RINGING_TIMEOUT = datetime.timedelta(seconds=30)
 WAIT_CALL_ACTIVE_TIMEOUT  = datetime.timedelta(seconds=15)
@@ -124,7 +124,19 @@ class CallType(enum.IntEnum):
 
 def has_feature(ad: android_device.AndroidDevice, feature: str) -> bool:
   """Checks if the device has the specified feature."""
-  return feature.encode() in ad.adb.shell(['pm', 'list', 'features'])
+  return (
+      f'feature:{feature}\n'.encode('utf-8')
+      in ad.adb.shell(['pm', 'list', 'features'])
+  )
+
+
+def abort_class_if_no_feature(
+    ad: android_device.AndroidDevice, feature: str
+) -> None:
+  """Aborts the class if the device does not support the specified feature."""
+  asserts.abort_class_if(
+      not has_feature(ad, feature), f'{ad} must support {feature}'
+  )
 
 
 def skip_if_no_feature(
@@ -178,48 +190,57 @@ def wait_until_or_assert(
 def originate_call(
     ad: android_device.AndroidDevice,
     remote_phone_number: str,
-) -> None:
+) -> str:
   """Originates a call from DUT to the specified number."""
-  ad.log.info(f'Originating call to {remote_phone_number}')
-  ad.tele.telecomPlaceCall(remote_phone_number)
+  ad.log.info('Originating call to %s', remote_phone_number)
+  call_id = ad.tele.telecomPlaceCall(remote_phone_number, False, 0, True)
   wait_until_or_assert(
-      lambda: ad.tele.telecomGetCallState(remote_phone_number)
+      lambda: ad.tele.telecomGetCallState(call_id)
       == CallState.STATE_DIALING,
       error_msg=f'{ad} Failed to place call to {remote_phone_number}',
       timeout=WAIT_CALL_CONNECTED_TIMEOUT,
   )
-  ad.log.info(f'Call with {remote_phone_number} is placed')
+  ad.log.info('Call %s to %s is placed', call_id, remote_phone_number)
+  return call_id
 
 
 def terminate_call(
     ad: android_device.AndroidDevice, remote_phone_number: str
-) -> None:
+) -> str:
   """Terminates a call from DUT to the specified number."""
-  ad.log.info(f'Waiting for call from {remote_phone_number}')
+  ad.log.info('Waiting for call from %s', remote_phone_number)
   wait_until_or_assert(
-      lambda: ad.tele.telecomGetCallState(remote_phone_number)
+        lambda: ad.tele.getCallIdByPhoneNumber(remote_phone_number) is not None,
+        error_msg=f'{ad} Failed to find call ID for number {remote_phone_number}',
+        timeout=WAIT_CALL_CONNECTED_TIMEOUT,
+  )
+  call_id = ad.tele.getCallIdByPhoneNumber(remote_phone_number)
+  ad.log.info('Found call id: %s', call_id)
+  wait_until_or_assert(
+      lambda: ad.tele.telecomGetCallState(call_id)
       == CallState.STATE_RINGING,
       error_msg=_ERROR_MSG_FAILED_TO_RECEIVE_CALL.format(
           ad=ad, remote_phone_number=remote_phone_number
       ),
       timeout=_WAIT_CALL_RINGING_TIMEOUT,
   )
-  ad.log.info(f'Call from {remote_phone_number} is ringing')
+  ad.log.info('Call from %s is ringing', remote_phone_number)
 
-  ad.log.info(f'Terminating call from {remote_phone_number}')
-  ad.tele.telecomAcceptRingingCall(remote_phone_number)
+  ad.log.info('Terminating call from %s', remote_phone_number)
+  ad.tele.telecomAcceptRingingCall(call_id)
   wait_until_or_assert(
-      lambda: ad.tele.telecomGetCallState(remote_phone_number)
+      lambda: ad.tele.telecomGetCallState(call_id)
       == CallState.STATE_ACTIVE,
-      error_msg=f'{ad} Failed to accept call from {remote_phone_number}',
+      error_msg=f'{ad} Failed to accept call from {call_id}',
       timeout=WAIT_CALL_CONNECTED_TIMEOUT,
   )
-  ad.log.info(f'Call from {remote_phone_number} is accepted')
+  ad.log.info('Call from %s is accepted', remote_phone_number)
+  return call_id
 
 
 def monitor_call(
     ad: android_device.AndroidDevice,
-    remote_phone_number: str,
+    call_id: str,
     call_duration: datetime.timedelta,
     call_type: CallType | None = None,
 ) -> None:
@@ -227,12 +248,12 @@ def monitor_call(
   end_time = time.monotonic() + call_duration.total_seconds()
   while time.monotonic() < end_time:
     asserts.assert_equal(
-        ad.tele.telecomGetCallState(remote_phone_number),
+        ad.tele.telecomGetCallState(call_id),
         CallState.STATE_ACTIVE,
         f'{ad} Call is disconnected during the call duration',
     )
     if call_type is not None:
-      current_call_type = ad.tele.telecomGetCallType(remote_phone_number)
+      current_call_type = ad.tele.telecomGetCallType(call_id)
       asserts.assert_equal(
           current_call_type,
           call_type,
@@ -243,20 +264,20 @@ def monitor_call(
 
 
 def end_call(
-    ad: android_device.AndroidDevice, remote_phone_number: str
+    ad: android_device.AndroidDevice, call_id: str
 ) -> None:
   """Ends the ongoing call."""
-  ad.log.info(f'Ending call with {remote_phone_number}')
-  ad.tele.telecomEndCall(remote_phone_number)
+  ad.log.info('Ending call with %s', call_id)
+  ad.tele.telecomEndCall(call_id)
   wait_until_or_assert(
-      lambda: ad.tele.telecomGetCallState(remote_phone_number)
+      lambda: ad.tele.telecomGetCallState(call_id)
       == CallState.STATE_DISCONNECTED,
       error_msg=(
-          f'{ad} Failed to end the ongoing call with {remote_phone_number}'
+          f'{ad} Failed to end the ongoing call with {call_id}'
       ),
       timeout=_WAIT_CALL_DISCONNECTED_TIMEOUT,
   )
-  ad.log.info(f'Call with {remote_phone_number} is ended')
+  ad.log.info('Call with %s is ended', call_id)
 
 
 def set_default_dialer(
@@ -264,7 +285,7 @@ def set_default_dialer(
 ) -> None:
   """Sets the default dialer to the specified package."""
   ad.adb.shell(['telecom', 'set-default-dialer', package_name])
-  ad.log.info(f'Set default dialer to {package_name}')
+  ad.log.info('Set default dialer to %s', package_name)
 
 
 def reset_default_dialer(ad: android_device.AndroidDevice) -> None:
@@ -273,7 +294,7 @@ def reset_default_dialer(ad: android_device.AndroidDevice) -> None:
       ad.adb.shell(['telecom', 'get-system-dialer']).decode().strip()
   )
   ad.adb.shell(['telecom', 'set-default-dialer', system_dialer])
-  ad.log.info(f'Reset default dialer to {system_dialer}')
+  ad.log.info('Reset default dialer to %s', system_dialer)
 
 def get_phone_number(ad: android_device.AndroidDevice, user_params: dict[str, Any]) -> str:
   phone_number = ad.tele.telephonyGetPhoneNumber()
